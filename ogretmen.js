@@ -16,6 +16,7 @@ let tasks = [];
 let stopTasks;
 let revisionTaskId;
 const pendingActions = new Set();
+const notificationResults = new Map();
 const reviewDialog = $("revisionDialog");
 
 function msg(id, text, type = "") {
@@ -140,8 +141,11 @@ function taskCard(task, reviewOnly = false) {
   const approvalActions = status === "submitted"
     ? taskButton(task, "approve", "Onayla", "success") + taskButton(task, "revision", "Düzeltme İste")
     : "";
+  const notification = reviewOnly ? undefined : notificationResults.get(task.id);
   const otherActions = reviewOnly ? "" : [
     taskButton(task, "copy", "Kopyala"),
+    status === "pending" && !notification?.delivered
+      ? taskButton(task, "notify", "Bildirimi Tekrar Gönder") : "",
     task.unlockedOverride === true ? "" : taskButton(task, "unlock", "Kilidi Aç"),
     status === "skipped" ? "" : taskButton(task, "skip", "Görevi Geç"),
     taskButton(task, "delete", "Sil", "danger")
@@ -158,7 +162,10 @@ function taskCard(task, reviewOnly = false) {
       + renderSubmission(task.submissionText) + "</div></div>"
       : status === "submitted" ? '<div class="notice">Teslim açıklaması bulunamadı.</div>' : "",
     task.teacherNote ? '<p class="muted">Öğretmen notu: ' + esc(task.teacherNote) + '</p>' : "",
-    '<div class="item-actions">', approvalActions, otherActions, '</div></article>'
+    '<div class="item-actions">', approvalActions, otherActions, '</div>',
+    notification ? '<div class="message ' + notification.type + '" role="status">'
+      + esc(notification.text) + '</div>' : "",
+    '</article>'
   ].join("");
 }
 
@@ -250,9 +257,27 @@ async function notifyTask(taskId) {
     if (delivered) messages.push("Bildirim " + delivered + " cihaza gönderildi.");
     if (failed) messages.push(failed + " cihaza bildirim gönderilemedi.");
     if (!messages.length) messages.push("Aktif bildirim cihazı bulunamadı.");
-    return { text: messages.join(" "), type: failed ? "error" : "success" };
+    return { text: messages.join(" "), type: failed || !delivered ? "error" : "success", delivered };
   } catch (error) {
-    return { text: "Bildirim gönderilemedi: " + error.message, type: "error" };
+    const code = error.code?.replace(/^functions\//, "") || "unknown";
+    const text = code === "internal" || code === "unavailable"
+      ? "Bildirim sunucusu yanıt veremedi (" + code + ")."
+      : "Bildirim gönderilemedi (" + code + "): " + error.message;
+    return { text, type: "error", delivered: 0 };
+  }
+}
+
+async function sendTaskNotification(taskId) {
+  pendingActions.add(taskId);
+  notificationResults.set(taskId, { text: "Bildirim gönderiliyor…", type: "" });
+  renderTasks();
+  try {
+    const result = await notifyTask(taskId);
+    notificationResults.set(taskId, result);
+    return result;
+  } finally {
+    pendingActions.delete(taskId);
+    renderTasks();
   }
 }
 
@@ -293,7 +318,7 @@ $("taskForm").addEventListener("submit", async (event) => {
     delete $("taskOrder").dataset.manual;
     $("taskOrder").value = Math.max(nextOrder(student.id, date), order + 1);
     msg("taskMsg", "Görev kaydedildi. Bildirim gönderiliyor…", "success");
-    const notification = await notifyTask(reference.id);
+    const notification = await sendTaskNotification(reference.id);
     msg("taskMsg", "Görev kaydedildi. " + notification.text, notification.type);
     $("taskTitle").focus({ preventScroll: true });
   } catch (error) {
@@ -359,6 +384,11 @@ for (const id of ["reviewList", "tasksList"]) {
     const { action } = button.dataset;
     if (action === "copy") {
       copyTask(task);
+    } else if (action === "notify") {
+      if (statusOf(task) === "pending" && !pendingActions.has(task.id)
+          && !notificationResults.get(task.id)?.delivered) {
+        void sendTaskNotification(task.id);
+      }
     } else if (action === "revision") {
       revisionTaskId = task.id;
       $("revisionNote").value = "";
