@@ -196,11 +196,20 @@ async function submitTask(id) {
 
 async function prepareMessaging() {
   const messaging = await getMessagingSafe();
+  const button = $("notificationBtn");
+  const help = $("notificationHelp");
+
   if (!messaging) {
-    $("notificationBtn").textContent = "Bildirim desteklenmiyor";
-    $("notificationBtn").disabled = true;
+    const needsHomeScreen = navigator.standalone === false;
+    button.textContent = needsHomeScreen ? "Ana Ekrana Ekle" : "Bildirim desteklenmiyor";
+    if (needsHomeScreen) {
+      help.textContent = "Safari’de Paylaş → Ana Ekrana Ekle’yi seç. ENGİN360’ı ana ekrandan açıp Bildirimleri Aç’a dokun.";
+      help.hidden = false;
+    }
     return;
   }
+
+  button.disabled = false;
 
   if (!foregroundListenerInstalled) {
     onMessage(messaging, (payload) => {
@@ -228,11 +237,11 @@ async function prepareMessaging() {
 
 async function enableNotifications() {
   try {
-    const messaging = await getMessagingSafe();
-    if (!messaging) throw new Error("Bu tarayıcı bildirimleri desteklemiyor.");
-
     const permission = await Notification.requestPermission();
     if (permission !== "granted") throw new Error("Bildirim izni verilmedi.");
+
+    const messaging = await getMessagingSafe();
+    if (!messaging) throw new Error("Bu tarayıcı bildirimleri desteklemiyor.");
 
     await registerToken(messaging);
     $("notificationBtn").textContent = "✅ Bildirimler Açık";

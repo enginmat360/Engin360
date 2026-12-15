@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ENGİN360 | Öğrenci Görev Merkezi</title>
   <meta name="robots" content="noindex,nofollow">
+  <link rel="manifest" href="/gorev-merkezi.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="gorev-app.css">
 </head>
 <body data-role="ogrenci">
@@ -15,11 +17,12 @@
         <p id="studentInfo">Kullanıcı kontrol ediliyor…</p>
       </div>
       <div class="actions">
-        <button class="btn secondary" id="notificationBtn" type="button">🔔 Bildirimleri Aç</button>
+        <button class="btn secondary" id="notificationBtn" type="button" disabled>🔔 Bildirimleri Aç</button>
         <a class="btn secondary" href="index.html">Ana Sayfa</a>
         <button class="btn danger" id="logoutBtn">Çıkış</button>
       </div>
     </header>
+    <p id="notificationHelp" class="muted" role="status" hidden></p>
 
     <section class="stats">
       <div class="stat"><strong id="totalCount">0</strong><small>Toplam görev</small></div>

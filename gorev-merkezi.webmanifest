@@ -1,0 +1,16 @@
+{
+  "id": "/gorev-giris.html",
+  "name": "ENGİN360 Öğrenci Görev Merkezi",
+  "short_name": "ENGİN360",
+  "lang": "tr",
+  "start_url": "/gorev-giris.html",
+  "scope": "/",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
