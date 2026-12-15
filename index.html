@@ -409,6 +409,28 @@
       border-color:rgba(47,218,139,.38);
     }
 
+    .app-announcement{
+      grid-column:1/-1;
+      padding:13px 15px;
+      border:1px solid rgba(var(--cyan),.26);
+      border-radius:16px;
+      background:linear-gradient(110deg,rgba(var(--cyan),.10),rgba(7,12,30,.65));
+      text-align:left;
+    }
+
+    .app-announcement strong{
+      display:block;
+      color:#ecf9ff;
+      font-size:1rem;
+    }
+
+    .hero .app-announcement p{
+      margin:5px 0 0;
+      color:#c7d7ef;
+      font-size:.875rem;
+      line-height:1.55;
+    }
+
     .shine-card{
       position:relative;
       overflow:hidden;
@@ -955,6 +977,11 @@
           <span class="quick-icon">🔒</span>
           <span><strong>Öğrenci Görev Merkezi</strong><small>Görevlerini gör, teslim et ve ilerlemeni takip et</small></span>
         </a>
+
+        <aside class="app-announcement" aria-labelledby="app-announcement-title">
+          <strong id="app-announcement-title">ENGİN360 cebinize geliyor!</strong>
+          <p>Android uygulamamız yakında. Öğrenciler mevcut hesaplarıyla giriş yapıp görevlerini görebilecek, teslimlerini gönderebilecek ve ilerlemelerini telefondan takip edebilecek.</p>
+        </aside>
       </div>
     </section>
 
