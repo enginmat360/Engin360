@@ -49,17 +49,19 @@ button:disabled{opacity:.65;cursor:not-allowed;transform:none}
 </head>
 <body>
 <main class="page">
-<section class="hero"><h1>ENGİN360 Günlük Soru Takip PRO</h1><p>Günlük soru sayılarını branşlara göre kaydet. Giriş sadece kayıtlı öğrenci adı ve koduyla yapılır.</p></section>
+<section class="hero"><h1>ENGİN360 Günlük Soru Takip PRO</h1><p>Günlük soru sayılarını branşlara göre kaydet.</p></section>
 
 <section id="loginPanel" class="panel login-panel">
 <h2 style="margin-bottom:12px">Öğrenci Girişi</h2>
-<div class="grid">
-<div><label>Öğrenci adı</label><input id="loginName" type="text" placeholder="Ad Soyad"></div>
-<div><label>Öğrenci kodu</label><input id="loginCode" type="password" placeholder="Örn: DURU360"></div>
-</div>
-<button id="loginBtn" class="login" onclick="studentLogin()">Giriş Yap</button>
-<div id="loginMessage" class="status-message"></div>
-<p class="note">Giriş, Google Sheets'teki OGRENCILER sayfasından kontrol edilir.</p>
+<p id="accountStatus" role="status">Öğrenci hesabınla giriş yap.</p>
+<a id="accountLink" href="gorev-giris.html?next=soru">Öğrenci hesabıyla giriş yap</a>
+<button id="switchAccount" class="logout" type="button" hidden>Hesap Değiştir</button>
+<form id="linkForm" class="hidden">
+<p class="note">Bu tarayıcıda ilk kullanımda mevcut soru giriş kodunu gir.</p>
+<div><label for="loginCode">Öğrenci kodu</label><input id="loginCode" type="password" required></div>
+<button id="loginBtn" class="login" type="submit">Soru Takibini Bağla</button>
+</form>
+<div id="loginMessage" class="status-message" role="status"></div>
 </section>
 
 <section id="appPanel" class="hidden">
@@ -107,17 +109,27 @@ button:disabled{opacity:.65;cursor:not-allowed;transform:none}
 <button class="clear" onclick="clearForm()">Formu Temizle</button>
 </div>
 <div id="statusMessage" class="status-message"></div>
-<p class="note">Kayıt internet varsa Google Sheets'e gönderilir. Bağlantı olmazsa bu cihazda saklanır.</p>
+<p class="note">Kayıt bu cihazda saklanır ve Google Sheets’e gönderilir.</p>
 </section>
 
 <section class="panel"><h2 style="margin-bottom:12px">Bu cihazdaki kayıtlar</h2><div id="records" class="records"></div></section>
 </section>
 </main>
 
-<script>
+<script type="module">
+import {auth,db} from "./firebase.js";
+import {onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {doc,getDocFromServer} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+const $=id=>document.getElementById(id);
 const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxuKVnAlWE2AwyF4nptOZKascALi9VdI2O7gw8xvc6pv7oKQNSw8cgTdCJyVuCxqiqvnw/exec";
 const STORAGE_KEY = "engin360_gunluk_soru_takip_validated_local";
-const LOGIN_KEY = "engin360_soru_takip_validated_login";
+const LEGACY_LOGIN_KEY = "engin360_soru_takip_validated_login";
+const LINK_KEY = "engin360_soru_takip_account_link:";
+let profile = null;
+let loginData = null;
+let authVersion = 0;
+let validationId = 0;
 const subjects = ["tytMatematik","aytMatematik","problemler","geometri","paragraf","turkce","fizik","kimya","biyoloji","edebiyat","sosyal"];
 const subjectNames = {tytMatematik:"TYT Matematik",aytMatematik:"AYT Matematik",problemler:"Problemler",geometri:"Geometri",paragraf:"Paragraf",turkce:"Türkçe",fizik:"Fizik",kimya:"Kimya",biyoloji:"Biyoloji",edebiyat:"Edebiyat",sosyal:"Sosyal"};
 
@@ -126,6 +138,15 @@ function getNumber(id){const val=parseInt(document.getElementById(id).value,10);
 function getRecords(){return JSON.parse(localStorage.getItem(STORAGE_KEY)||"[]")}
 function setRecords(records){localStorage.setItem(STORAGE_KEY,JSON.stringify(records))}
 function normalizeText(text){return String(text||"").trim().replace(/\s+/g," ")}
+function sameName(a,b){return normalizeText(a).toLocaleLowerCase("tr")===normalizeText(b).toLocaleLowerCase("tr")}
+function readSavedLink(key){
+  try{return JSON.parse(localStorage.getItem(key)||"null")}catch{return null}
+}
+function studentRecords(){
+  if(!loginData)return [];
+  return getRecords().filter(record=>record.uid===loginData.uid ||
+    (!record.uid && record.code===loginData.code && sameName(record.name,loginData.name)));
+}
 function normalizeCode(text){return String(text||"").trim().toUpperCase().replace(/\s+/g,"")}
 
 function setLoginMessage(type,text){
@@ -139,38 +160,56 @@ function jsonp(url){
     const cb="engin360_cb_"+Date.now()+"_"+Math.floor(Math.random()*10000);
     const script=document.createElement("script");
     const sep=url.includes("?")?"&":"?";
-    window[cb]=data=>{delete window[cb];script.remove();resolve(data)};
-    script.onerror=()=>{delete window[cb];script.remove();reject(new Error("Bağlantı hatası"))};
+    const finish=(handler,value)=>{
+      clearTimeout(timer);
+      delete window[cb];
+      script.remove();
+      handler(value);
+    };
+    const timer=setTimeout(()=>finish(reject,new Error("Bağlantı zaman aşımı")),12000);
+    window[cb]=data=>finish(resolve,data);
+    script.onerror=()=>finish(reject,new Error("Bağlantı hatası"));
     script.src=url+sep+"callback="+cb;
     document.body.appendChild(script);
   });
 }
 
-async function studentLogin(){
-  const btn=document.getElementById("loginBtn");
-  const name=normalizeText(document.getElementById("loginName").value);
-  const code=normalizeCode(document.getElementById("loginCode").value);
-  if(!name||!code){setLoginMessage("error","Lütfen öğrenci adı ve kodunu gir.");return}
-  btn.disabled=true;btn.textContent="Kontrol ediliyor...";
+async function connectTracking(account,code){
+  const attempt=++validationId;
+  const isCurrent=()=>profile===account && attempt===validationId && auth.currentUser?.uid===account.uid;
+  const btn=$("loginBtn");
+  btn.disabled=true;
+  setLoginMessage("success","Soru takip hesabı kontrol ediliyor…");
   try{
-    const url=WEB_APP_URL+"?action=login&ogrenci="+encodeURIComponent(name)+"&kod="+encodeURIComponent(code);
+    const url=WEB_APP_URL+"?action=login&ogrenci="+encodeURIComponent(account.name)+"&kod="+encodeURIComponent(code);
     const result=await jsonp(url);
-    if(result && result.ok){
-      const finalName=result.ogrenci||name;
-      localStorage.setItem(LOGIN_KEY,JSON.stringify({name:finalName,code}));
-      setLoginMessage("success","Giriş başarılı.");
-      openApp(finalName,code);
-    }else{
-      setLoginMessage("error","Öğrenci adı veya kod hatalı.");
+    if(!isCurrent())return;
+    if(!result?.ok || !sameName(result.ogrenci||account.name,account.name)){
+      localStorage.removeItem(LINK_KEY+account.uid);
+      setLoginMessage("error","Kod ve öğrenci adı eşleşmedi. Hesap adını ve kodu öğretmeninle kontrol et.");
+      return;
     }
-  }catch(e){
-    setLoginMessage("error","Google Sheets bağlantısı kurulamadı. İnternet bağlantısını kontrol et.");
+    loginData={uid:account.uid,name:result.ogrenci||account.name,code};
+    localStorage.setItem(LINK_KEY+account.uid,JSON.stringify(loginData));
+    const legacy=readSavedLink(LEGACY_LOGIN_KEY);
+    if(sameName(legacy?.name,account.name) && legacy?.code===code)localStorage.removeItem(LEGACY_LOGIN_KEY);
+    $("loginCode").value="";
+    setLoginMessage("success","");
+    openApp(loginData.name);
+  }catch{
+    if(isCurrent())setLoginMessage("error","Soru takip hesabına bağlanılamadı. Biraz sonra tekrar dene.");
   }finally{
-    btn.disabled=false;btn.textContent="Giriş Yap";
+    if(isCurrent())btn.disabled=false;
   }
 }
 
-function openApp(name,code){
+$("linkForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  const code=normalizeCode($("loginCode").value);
+  if(profile && code)connectTracking(profile,code);
+});
+
+function openApp(name){
   document.getElementById("loginPanel").classList.add("hidden");
   document.getElementById("appPanel").classList.remove("hidden");
   document.getElementById("activeName").textContent=name;
@@ -179,13 +218,68 @@ function openApp(name,code){
   render();
 }
 
-function logout(){localStorage.removeItem(LOGIN_KEY);location.reload()}
-function checkLogin(){const saved=localStorage.getItem(LOGIN_KEY);if(!saved)return;try{const data=JSON.parse(saved);if(data.name&&data.code)openApp(data.name,data.code)}catch(e){}}
+async function logout(){
+  try{
+    await signOut(auth);
+  }catch{
+    const report=loginData ? setMessage : setLoginMessage;
+    report("error","Çıkış yapılamadı. Tekrar dene.");
+  }
+}
+
+$("switchAccount").addEventListener("click",logout);
+
+onAuthStateChanged(auth,async user=>{
+  const version=++authVersion;
+  profile=null;
+  loginData=null;
+  $("appPanel").classList.add("hidden");
+  $("loginPanel").classList.remove("hidden");
+  $("linkForm").classList.add("hidden");
+  $("loginBtn").disabled=false;
+  $("loginCode").value="";
+  setLoginMessage("success","");
+  setMessage("success","");
+  clearForm();
+  render();
+  $("switchAccount").hidden=!user;
+  $("accountLink").hidden=Boolean(user);
+  $("accountLink").href="gorev-giris.html?next=soru";
+  $("accountLink").textContent="Öğrenci hesabıyla giriş yap";
+  if(!user){
+    $("accountStatus").textContent="Öğrenci hesabınla giriş yap.";
+    return;
+  }
+  $("accountStatus").textContent="Öğrenci hesabı kontrol ediliyor…";
+  try{
+    const snapshot=await getDocFromServer(doc(db,"users",user.uid));
+    if(version!==authVersion || auth.currentUser?.uid!==user.uid)return;
+    const data=snapshot.data();
+    const name=normalizeText(data?.name);
+    if(data?.role!=="student" || data.active===false || !name){
+      $("accountStatus").textContent="Günlük soru kaydı için aktif bir öğrenci hesabı gerekli.";
+      if(data?.role==="parent"){
+        $("accountLink").href="veli-paneli.html";
+        $("accountLink").textContent="Veli paneline dön";
+        $("accountLink").hidden=false;
+      }
+      return;
+    }
+    profile={uid:user.uid,name};
+    $("accountStatus").textContent=name;
+    $("linkForm").classList.remove("hidden");
+    const saved=readSavedLink(LINK_KEY+user.uid)||readSavedLink(LEGACY_LOGIN_KEY);
+    if(saved?.code && sameName(saved.name,name))await connectTracking(profile,saved.code);
+  }catch{
+    if(version===authVersion)$("accountStatus").textContent="Öğrenci hesabı doğrulanamadı. Bağlantını kontrol edip sayfayı yenile.";
+  }
+});
+
 function setMessage(type,text){const el=document.getElementById("statusMessage");el.className="status-message "+(type==="success"?"status-success":"status-error");el.textContent=text}
 
-async function sendToGoogleSheets(record){
+async function sendToGoogleSheets(record,code){
   await fetch(WEB_APP_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-    action:"save",tarih:record.date,ogrenci:record.name,kod:record.code,
+    action:"save",tarih:record.date,ogrenci:record.name,kod:code,
     tytMatematik:record.tytMatematik,aytMatematik:record.aytMatematik,problemler:record.problemler,
     geometri:record.geometri,paragraf:record.paragraf,turkce:record.turkce,
     fizik:record.fizik,kimya:record.kimya,biyoloji:record.biyoloji,
@@ -194,30 +288,34 @@ async function sendToGoogleSheets(record){
 }
 
 async function saveRecord(){
-  const loginData=JSON.parse(localStorage.getItem(LOGIN_KEY)||"{}");
+  const account=loginData;
+  if(!account || auth.currentUser?.uid!==account.uid)return;
   const saveBtn=document.getElementById("saveBtn");
-  const name=normalizeText(document.getElementById("studentName").value||loginData.name);
-  const code=normalizeCode(loginData.code);
+  const {uid,name,code}=account;
   const date=document.getElementById("date").value||todayISO();
   const note=document.getElementById("note").value.trim();
   const data={};let total=0;
   subjects.forEach(s=>{data[s]=getNumber(s);total+=data[s]});
-  if(!name||!code){alert("Giriş bilgisi bulunamadı. Lütfen tekrar giriş yap.");logout();return}
   if(total===0&&!note){alert("En az bir branşa soru sayısı ya da kısa not gir.");return}
-  const record={id:Date.now(),name,code,date,...data,total,note};
+  const record={id:Date.now(),uid,name,date,...data,total,note};
   saveBtn.disabled=true;saveBtn.textContent="Gönderiliyor...";
   const records=getRecords();records.unshift(record);setRecords(records);render();
-  try{await sendToGoogleSheets(record);setMessage("success","Kayıt alındı. Google Sheets'e gönderim yapıldı.");clearForm(false)}
-  catch(err){setMessage("error","Kayıt cihazda saklandı ama Google Sheets'e gönderilirken sorun oluştu.")}
+  try{
+    await sendToGoogleSheets(record,code);
+    if(loginData===account){
+      setMessage("success","Kayıt bu cihaza alındı. Google Sheets’e gönderildi, işleme sonucu doğrulanamadı.");
+      clearForm(false);
+    }
+  }
+  catch{if(loginData===account)setMessage("error","Kayıt cihazda saklandı ama Google Sheets’e gönderilemedi.")}
   finally{saveBtn.disabled=false;saveBtn.textContent="Kaydet"}
 }
 
-function clearForm(clearName=true){const loginData=JSON.parse(localStorage.getItem(LOGIN_KEY)||"{}");if(clearName)document.getElementById("studentName").value=loginData.name||"";document.getElementById("date").value=todayISO();subjects.forEach(s=>document.getElementById(s).value="");document.getElementById("note").value=""}
-function deleteRecord(id){if(!confirm("Bu cihazdaki kaydı silmek istiyor musun? Google Sheets'teki satır silinmez."))return;setRecords(getRecords().filter(r=>r.id!==id));render()}
+function clearForm(clearName=true){if(clearName)document.getElementById("studentName").value=loginData?.name||"";document.getElementById("date").value=todayISO();subjects.forEach(s=>document.getElementById(s).value="");document.getElementById("note").value=""}
+function deleteRecord(id){const record=studentRecords().find(r=>r.id===id);if(!record || !confirm("Bu cihazdaki kaydı silmek istiyor musun? Google Sheets'teki satır silinmez."))return;setRecords(getRecords().filter(r=>!(r.id===record.id && r.uid===record.uid && r.name===record.name && r.code===record.code)));render()}
 function subjectText(r){return subjects.filter(s=>r[s]>0).map(s=>`${subjectNames[s]}: ${r[s]}`).join(" • ")}
 function render(){
-  const loginData=JSON.parse(localStorage.getItem(LOGIN_KEY)||"{}");
-  const records=getRecords().filter(r=>!loginData.name||r.name===loginData.name);
+  const records=studentRecords();
   const container=document.getElementById("records");
   const today=todayISO(),now=new Date(today),sevenAgo=new Date(now);sevenAgo.setDate(sevenAgo.getDate()-6);
   let todayTotal=0,weekTotal=0,allTotal=0,tytMatTotal=0,aytMatTotal=0,problemTotal=0,paragrafTotal=0;
@@ -228,19 +326,19 @@ function render(){
 }
 function escapeHTML(str){return String(str).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]))}
 function downloadCSV(){
-  const records=getRecords();if(records.length===0){alert("İndirilecek kayıt yok.");return}
-  const headers=["tarih","ogrenci","kod","tyt_matematik","ayt_matematik","problemler","geometri","paragraf","turkce","fizik","kimya","biyoloji","edebiyat","sosyal","toplam","not"];
-  const rows=records.map(r=>[r.date,r.name,r.code||"",r.tytMatematik,r.aytMatematik,r.problemler,r.geometri,r.paragraf,r.turkce,r.fizik,r.kimya,r.biyoloji,r.edebiyat,r.sosyal,r.total,r.note]);
+  const records=studentRecords();if(records.length===0){alert("İndirilecek kayıt yok.");return}
+  const headers=["tarih","ogrenci","tyt_matematik","ayt_matematik","problemler","geometri","paragraf","turkce","fizik","kimya","biyoloji","edebiyat","sosyal","toplam","not"];
+  const rows=records.map(r=>[r.date,r.name,r.tytMatematik,r.aytMatematik,r.problemler,r.geometri,r.paragraf,r.turkce,r.fizik,r.kimya,r.biyoloji,r.edebiyat,r.sosyal,r.total,r.note]);
   const csv=[headers,...rows].map(row=>row.map(cell=>`"${String(cell??"").replace(/"/g,'""')}"`).join(";")).join("\n");
   const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8;"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="engin360_gunluk_soru_takip.csv";document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
 }
 function sendWhatsApp(){
-  const records=getRecords();if(records.length===0){alert("Gönderilecek kayıt yok.");return}
+  const records=studentRecords();if(records.length===0){alert("Gönderilecek kayıt yok.");return}
   const latest=records[0];
   const text=`ENGİN360 Günlük Soru Takip\nÖğrenci: ${latest.name}\nTarih: ${latest.date}\nToplam: ${latest.total}\n\n${subjectText(latest)}\n\nNot: ${latest.note||"-"}`;
   window.open("https://wa.me/?text="+encodeURIComponent(text),"_blank");
 }
-checkLogin();
+Object.assign(window,{logout,saveRecord,downloadCSV,sendWhatsApp,clearForm,deleteRecord});
 </script>
 </body>
 </html>
