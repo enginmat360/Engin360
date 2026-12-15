@@ -379,6 +379,27 @@
       grid-template-columns:repeat(2,minmax(0,1fr));
     }
 
+    .featured-actions .try-math{
+      grid-column:1/-1;
+      --accent:var(--cyan);
+    }
+
+    .try-math strong{
+      font-size:.9375rem;
+      white-space:normal;
+    }
+
+    .try-math small{
+      color:#b4c0dc;
+      font-size:.875rem;
+      white-space:normal;
+    }
+
+    .try-math:focus-visible{
+      outline:2px solid #fff;
+      outline-offset:3px;
+    }
+
     .featured-actions .task-center{
       grid-column:1/-1;
       --accent:var(--green);
@@ -915,6 +936,11 @@
       <p>Bilgiyi keşfet. Hedefini planla. Gelişimini takip et.</p>
 
       <div class="quick-actions featured-actions">
+        <a class="quick try-math" href="mls_fonksiyonlar.html">
+          <span class="quick-icon" aria-hidden="true">ƒ</span>
+          <span><strong>Bir matematik etkinliği dene</strong><small>Fonksiyonları kartlar ve mini testlerle keşfet.</small></span>
+        </a>
+
         <a class="quick shine-card" href="engin360_gunluk_soru_takip_v2.html">
           <span class="quick-icon">✍️</span>
           <span><strong>Günlük Soru Girişi</strong><small>Bugünkü çalışmalarını kaydet</small></span>
