@@ -15,7 +15,9 @@ import {auth,db} from "./firebase.js";
 import {signInWithEmailAndPassword,sendPasswordResetEmail,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
 import {doc,getDoc} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 const TEACHER_UID="lwC5kkGoomRsKINiWRVwEVGd0J03";
-const msg=document.getElementById("message");
+const questionPage="engin360_gunluk_soru_takip_v2.html";
+ const next=new URLSearchParams(location.search).get("next");
+ const msg=document.getElementById("message");
 function show(t,c=""){msg.textContent=t;msg.className="message"+(c?" "+c:"")}
 async function route(user){
  if(!user)return;
@@ -23,14 +25,16 @@ async function route(user){
  const snap=await getDoc(doc(db,"users",user.uid));
  if(!snap.exists()||snap.data().active===false){await signOut(auth);show("Bu hesap aktif değil.","error");return;}
  const role=snap.data().role;
- if(role==="student"){location.replace("ogrenci-paneli.html");return;}
+ if(role==="student"){location.replace(next==="soru" ? questionPage : "ogrenci-paneli.html");return;}
  if(role==="parent"){location.replace("veli-paneli.html");return;}
  await signOut(auth);show("Bu hesap öğrenci veya veli olarak yetkilendirilmemiş.","error");
 }
 document.getElementById("loginForm").addEventListener("submit",async e=>{e.preventDefault();show("Giriş yapılıyor…");
- try{const c=await signInWithEmailAndPassword(auth,email.value.trim(),password.value);await route(c.user)}
+ try{await signInWithEmailAndPassword(auth,email.value.trim(),password.value)}
  catch(err){show("Giriş başarısız: "+(err.code==="auth/invalid-credential"?"E-posta veya şifre hatalı.":err.message),"error")}});
 document.getElementById("resetBtn").addEventListener("click",async()=>{const e=email.value.trim();if(!e)return show("Önce e-posta adresini yaz.","error");
  try{await sendPasswordResetEmail(auth,e);show("Şifre yenileme bağlantısı gönderildi.","success")}catch(err){show(err.message,"error")}});
-onAuthStateChanged(auth,route);
+onAuthStateChanged(auth,user=>{
+  route(user).catch(()=>show("Hesap doğrulanamadı. İnternet bağlantını kontrol edip sayfayı yenile.","error"));
+ });
 </script></body></html>
